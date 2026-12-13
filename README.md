@@ -15,3 +15,7 @@ python3 transcript_stats.py   # summarise CLI and IDE transcripts (--source cli|
 
 ## Continuity Docs
 See `AGENTS.md`, `TASKS.md`, `DECISIONS.md`, and `HANDOFF.md` for project state and conventions.
+
+## License
+
+GPL-3.0. See [LICENSE](LICENSE).
