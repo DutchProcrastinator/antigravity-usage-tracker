@@ -1,0 +1,16 @@
+[Unit]
+Description=Antigravity Usage Tracker Dashboard
+After=network.target
+
+[Service]
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin
+Type=simple
+WorkingDirectory=/home/user/Documents/Projects/antigravity-usage-tracker
+ExecStart=/usr/bin/python3 /home/user/Documents/Projects/antigravity-usage-tracker/dashboard.py
+Restart=on-failure
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=default.target

@@ -1,4 +1,4 @@
-# agy-usage-tracker
+# antigravity-usage-tracker
 
 A lightweight utility that runs `agy usage --json` and appends timestamped snapshots to `data/usage.jsonl` for tracking and charting Antigravity quota usage over time.
 
