@@ -19,3 +19,5 @@ See `AGENTS.md`, `TASKS.md`, `DECISIONS.md`, and `HANDOFF.md` for project state 
 ## License
 
 GPL-3.0. See [LICENSE](LICENSE).
+
+**Multiple machines:** sidecars of other machines go in `~/.gemini/backup/machines/<name>/antigravity-brain/` (and `antigravity-ide-brain/`); the dashboard shows a separate token panel per machine and source ("... on <machine>").

@@ -8,6 +8,7 @@ from html import escape
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
+import socket
 import subprocess
 import sys
 import threading
@@ -168,9 +169,44 @@ def brain_signature(brain_dir: Path) -> tuple[int, int]:
     return (len(mtimes), max(mtimes, default=0))
 
 
+def machines_dir() -> Path:
+    """Folder holding the sidecars synced in from other machines: <backup root>/machines/<name>/<source backup folder>/."""
+    return next(iter(SOURCES.values()))[1].parent / "machines"
+
+
+def machine_names() -> list[str]:
+    root = machines_dir()
+    return sorted(p.name for p in root.iterdir() if p.is_dir()) if root.is_dir() else []
+
+
+def remote_signature() -> tuple[int, int]:
+    """Return (sidecar count, newest mtime_ns) of synced-in sidecars so the watcher notices new data from other machines."""
+    mtimes = []
+    for path in machines_dir().glob("*/*/*.stats.json"):
+        try:
+            mtimes.append(path.stat().st_mtime_ns)
+        except FileNotFoundError:
+            continue
+    return (len(mtimes), max(mtimes, default=0))
+
+
 def activity_signature() -> tuple:
-    """Return the brain signature of every transcript source."""
-    return tuple(brain_signature(brain_dir) for brain_dir, _ in SOURCES.values())
+    """Return the brain signature of every transcript source, plus the synced-in sidecars."""
+    return tuple(brain_signature(brain_dir) for brain_dir, _ in SOURCES.values()) + (remote_signature(),)
+
+
+def load_panels() -> list[tuple[str, list[dict]]]:
+    """Return [(panel title, sidecars)] per machine (this host first) and source. Empty panels are hidden,
+    except that a source with no data anywhere keeps one hint panel for this host."""
+    local = socket.gethostname()
+    panels = []
+    for machine in [local, *machine_names()]:
+        for name, (_, backup_dir) in SOURCES.items():
+            folder = backup_dir if machine == local else machines_dir() / machine / backup_dir.name
+            panels.append((name, f"{PANEL_TITLES[name]} on {machine}", load_all_sidecars(folder), machine == local))
+    has_data = {name for name, _, sidecars, _ in panels if sidecars}
+    return [(title, sidecars) for name, title, sidecars, is_local in panels
+            if sidecars or (is_local and name not in has_data)]
 
 
 def sync_transcripts() -> None:
@@ -271,12 +307,9 @@ def render_transcript_html(title: str, sidecars: list[dict]) -> str:
     )
 
 
-def render_html(snapshots: list[dict], sidecars: dict[str, list[dict]] | None = None) -> str:
-    """Render a self-contained dashboard.html string from parsed snapshots and per-source transcript sidecars."""
-    sidecars = sidecars or {}
-    transcript_html = "".join(
-        render_transcript_html(PANEL_TITLES[name], sidecars.get(name, [])) for name in SOURCES
-    )
+def render_html(snapshots: list[dict], panels: list[tuple[str, list[dict]]] | None = None) -> str:
+    """Render a self-contained dashboard.html string from parsed snapshots and per-machine transcript panels."""
+    transcript_html = "".join(render_transcript_html(title, sidecars) for title, sidecars in panels or [])
     latest_cards, series_map, five_hour_starts = extract_series(snapshots)
     last_ts = snapshots[-1].get("timestamp", "N/A") if snapshots else "No data yet"
     generated_at = datetime.now().astimezone().strftime("%Y-%m-%d %H:%M:%S %Z")
@@ -774,8 +807,7 @@ def build_dashboard(data_path: Path = DATA_FILE, output_path: Path = OUTPUT_FILE
     """Regenerate output_path from data_path and the transcript sidecars."""
     snapshots = load_snapshots(data_path)
     sync_transcripts()
-    sidecars = {name: load_all_sidecars(backup_dir) for name, (_, backup_dir) in SOURCES.items()}
-    html_text = render_html(snapshots, sidecars)
+    html_text = render_html(snapshots, load_panels())
     output_path.write_text(html_text, encoding="utf-8")
     print(f"Generated {output_path.name} ({len(snapshots)} snapshots)")
 
@@ -822,6 +854,7 @@ def tracker_loop(interval: float, stop_event: threading.Event) -> None:
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Build, watch, and serve AGY usage dashboard.")
+    parser.add_argument("--host", default="127.0.0.1", help="Bind address (default: 127.0.0.1; use 0.0.0.0 for LAN access)")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT, help=f"HTTP port (default: {DEFAULT_PORT}, not 8000)")
     parser.add_argument("--interval", type=float, default=1.0, help="Watch poll interval in seconds (default: 1.0)")
     parser.add_argument("--poll-interval", type=float, default=300.0, help="Tracker poll interval in seconds (default: 300, 0 to disable)")
@@ -864,8 +897,8 @@ def main() -> int:
     watcher.start()
 
     handler = partial(SimpleHTTPRequestHandler, directory=str(ROOT_DIR))
-    server = ThreadingHTTPServer(("127.0.0.1", args.port), handler)
-    print(f"Serving dashboard at http://127.0.0.1:{args.port}/dashboard.html (watching {DATA_FILE.name})")
+    server = ThreadingHTTPServer((args.host, args.port), handler)
+    print(f"Serving dashboard at http://{args.host}:{args.port}/dashboard.html (watching {DATA_FILE.name})")
     try:
         server.serve_forever()
     except KeyboardInterrupt:
