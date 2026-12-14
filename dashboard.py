@@ -310,6 +310,7 @@ def render_transcript_html(title: str, sidecars: list[dict]) -> str:
 def render_html(snapshots: list[dict], panels: list[tuple[str, list[dict]]] | None = None) -> str:
     """Render a self-contained dashboard.html string from parsed snapshots and per-machine transcript panels."""
     transcript_html = "".join(render_transcript_html(title, sidecars) for title, sidecars in panels or [])
+    haiku_block = haiku_html(load_latest_haiku())
     latest_cards, series_map, five_hour_starts = extract_series(snapshots)
     last_ts = snapshots[-1].get("timestamp", "N/A") if snapshots else "No data yet"
     generated_at = datetime.now().astimezone().strftime("%Y-%m-%d %H:%M:%S %Z")
@@ -361,7 +362,7 @@ def render_html(snapshots: list[dict], panels: list[tuple[str, list[dict]]] | No
     }}
     h1 {{ margin: 0; font-size: 1.5rem; }}
     .meta {{ color: var(--muted); font-size: 0.875rem; }}
-    .cards {{
+{HAIKU_CSS}    .cards {{
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
       gap: 16px;
@@ -495,6 +496,7 @@ def render_html(snapshots: list[dict], panels: list[tuple[str, list[dict]]] | No
       <canvas id="chart"></canvas>
     </section>
     {transcript_html}
+    {haiku_block}
   </div>
   <script>
     const DATA = {payload};
@@ -800,6 +802,37 @@ def render_html(snapshots: list[dict], panels: list[tuple[str, list[dict]]] | No
   </script>
 </body>
 </html>
+"""
+
+
+def load_latest_haiku(path: Path = ROOT_DIR / "data" / "haiku.jsonl") -> dict | None:
+    """Return the newest {timestamp, text} entry from the haiku log, or None."""
+    if not path.exists():
+        return None
+    latest = None
+    for line in path.read_text(encoding="utf-8").splitlines():
+        try:
+            entry = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(entry, dict) and entry.get("text"):
+            latest = entry
+    return latest
+
+
+def haiku_html(entry: dict | None) -> str:
+    """Render the latest haiku as a footer block; empty when there is none."""
+    if not entry:
+        return ""
+    when = str(entry.get("timestamp", ""))[:16].replace("T", " ")
+    lines = "<br>".join(escape(part) for part in str(entry["text"]).splitlines())
+    return f'<footer class="haiku"><p>{lines}</p><span>keepalive haiku, {when} UTC</span></footer>'
+
+
+HAIKU_CSS = """
+    .haiku { margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--border); text-align: center; color: var(--muted); font-style: italic; }
+    .haiku p { margin: 0 0 6px; }
+    .haiku span { font-size: 0.75rem; font-style: normal; }
 """
 
 
